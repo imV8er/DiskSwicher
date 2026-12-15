@@ -1,0 +1,40 @@
+# Credentials and local git identity (never commit)
+.git-credentials
+.gitconfig
+
+# Build outputs
+bin/
+obj/
+dist/
+build/*
+!build/number.txt
+*.exe
+*.download
+*.partial
+
+# Probe / lab artifacts (not part of the build)
+_probe*.cs
+_probe*.exe
+eject_lab*.ps1
+eject_*.ps1
+lab*.ps1
+lab*_out.txt
+check*.ps1
+diag*.ps1
+reg_*.ps1
+restore_*.ps1
+*_test.ps1
+uid_check.ps1
+_r.json
+build_out.txt
+build_err.txt
+probe*_out.txt
+probe*_err.txt
+_trash/
+
+# Local browser profiles / copied app-data (never commit)
+Google/
+Microsoft/
+AppData/
+DiskSwitcher/
+GitHub CLI/
