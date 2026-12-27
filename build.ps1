@@ -75,7 +75,8 @@ try {
         '/r:System.Core.dll',
         '/r:System.Drawing.dll',
         '/r:System.Windows.Forms.dll',
-        '/r:System.Web.Extensions.dll'
+        '/r:System.Web.Extensions.dll',
+        '/r:System.Management.dll'
     )
     if ($Release) {
         $outputDirectory = Join-Path $PSScriptRoot 'bin\Release'
@@ -124,10 +125,10 @@ try {
         # Keep the Inno Setup version in sync with the executable inside the installer.
         $issPath = Join-Path $PSScriptRoot 'DiskSwitcher.iss'
         if (Test-Path -LiteralPath $issPath) {
-            $issContent = Get-Content -LiteralPath $issPath -Raw
-            $newIssContent = [regex]::Replace($issContent, '(?m)^#define AppVersion ".*"$', "#define AppVersion `"$version`"")
+            $issContent = Get-Content -LiteralPath $issPath -Raw -Encoding UTF8
+            $newIssContent = [regex]::Replace($issContent, '(?m)^#define AppVersion "[^"]*"', "#define AppVersion `"$version`"")
             if ($newIssContent -ne $issContent) {
-                Set-Content -LiteralPath $issPath -Value $newIssContent -Encoding ascii
+                [System.IO.File]::WriteAllText($issPath, $newIssContent, (New-Object System.Text.UTF8Encoding($true)))
             }
         }
     }

@@ -38,3 +38,9 @@ Microsoft/
 AppData/
 DiskSwitcher/
 GitHub CLI/
+
+# Local leftovers
+_release_clone/
+_pt.cs
+probe*.png
+.unsloth_attachments/

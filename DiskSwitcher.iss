@@ -1,6 +1,6 @@
-#define AppName "Disk Switcher"
-#define AppVersion "1.9.58"
-#define AppPublisher "G??kmen Erba??"
+﻿#define AppName "Disk Switcher"
+#define AppVersion "2.0.5"
+#define AppPublisher "Gökmen Erbaş"
 #define AppExeName "DiskSwitcher.exe"
 
 [Setup]
@@ -27,9 +27,9 @@ CloseApplications=yes
 RestartApplications=no
 
 [Tasks]
-Name: "startup"; Description: "Windows a????ld??????nda Disk Switcher'?? ba??lat"; GroupDescription: "Ek se??enekler:"
-Name: "startmenuicon"; Description: "Ba??lat men??s??ne k??sayol ekle"; GroupDescription: "K??sayollar:"
-Name: "desktopicon"; Description: "Masa??st??ne k??sayol ekle"; GroupDescription: "K??sayollar:"
+Name: "startup"; Description: "Windows açıldığında Disk Switcher'ı başlat"; GroupDescription: "Ek seçenekler:"
+Name: "startmenuicon"; Description: "Başlat menüsüne kısayol ekle"; GroupDescription: "Kısayollar:"
+Name: "desktopicon"; Description: "Masaüstüne kısayol ekle"; GroupDescription: "Kısayollar:"
 
 [Files]
 Source: "bin\Release\DiskSwitcher.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -51,18 +51,22 @@ begin
   begin
     if Release < 528040 then
     begin
-      MsgBox('Disk Switcher, .NET Framework 4.8 veya ??zerini gerektirir. L??tfen ??nce .NET Framework 4.8 kurun.', mbError, MB_OK);
+      MsgBox('Disk Switcher, .NET Framework 4.8 veya üzerini gerektirir. Lütfen önce .NET Framework 4.8 kurun.', mbError, MB_OK);
       Result := False;
     end;
   end
   else
   begin
-    MsgBox('Disk Switcher, .NET Framework 4.8 veya ??zerini gerektirir (kay??t defterinde bulunamad??). L??tfen ??nce .NET Framework 4.8 kurun.', mbError, MB_OK);
+    MsgBox('Disk Switcher, .NET Framework 4.8 veya üzerini gerektirir (kayıt defterinde bulunamadı). Lütfen önce .NET Framework 4.8 kurun.', mbError, MB_OK);
     Result := False;
   end;
 end;
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "Disk Switcher'?? ba??lat"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "Disk Switcher'ı başlat"; Flags: postinstall nowait skipifsilent
 Filename: "https://www.instagram.com/gokmenerbas/"; Flags: postinstall nowait skipifsilent shellexec runasoriginaluser
+
+
+
+
 
