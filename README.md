@@ -40,7 +40,7 @@ No disk serial numbers, personal volume labels or folder names in the images. --
 
 ## Kurulum / Installation
 
-1. [Releases](https://github.com/imV8er/DiskSwicher/releases/latest) sayfasından `DiskSwitcher-Setup-<sürüm>.exe` dosyasını indirin. / Download `DiskSwitcher-Setup-<version>.exe` from the Releases page.
+1. [Releases](https://github.com/imV8er/DiskSwitcher/releases/latest) sayfasından `DiskSwitcher-Setup-<sürüm>.exe` dosyasını indirin. / Download `DiskSwitcher-Setup-<version>.exe` from the Releases page.
 2. Dosyayı çalıştırın; yönetici izni istemeden yalnızca sizin kullanıcınıza kurulur. / Run it; it installs for your user only, without administrator rights.
 3. Kurulum dosyası imzasız olduğu için Windows SmartScreen uyarı verebilir. / The installer is not code-signed, so Windows SmartScreen may warn you.
 
