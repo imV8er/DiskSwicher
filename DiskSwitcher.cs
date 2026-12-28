@@ -153,9 +153,14 @@ internal static class AppVersion {
 
  }
 
+internal sealed class UpdateVerificationException:Exception{internal UpdateVerificationException(string message):base(message){}}
+
 internal static class UpdateChecker {
 
- const string ApiReleases="https://api.github.com/repos/imV8er/DiskSwicher/releases?per_page=15";
+ // The repository may be renamed: ask for the new name first, then the old one.
+ static readonly string[] RepoNames={"DiskSwitcher","DiskSwicher"};
+
+ internal static string ActiveRepo="DiskSwicher";
 
  static readonly System.Text.RegularExpressions.Regex VersionRegex=new System.Text.RegularExpressions.Regex(@"(\d+(?:\.\d+)+)");
 
@@ -177,12 +182,14 @@ internal static class UpdateChecker {
 
  internal static string LatestAssetUrl=null,LatestAssetName=null,LatestAssetDigest=null;internal static long LatestAssetSize=-1;internal static string LatestAssetVersion=null; internal static string PendingStagingPath=null,PendingTargetPath=null,PendingPlainExePath=null;
 
- internal static string FetchLatestReleaseInfo(){
+ internal static string FetchLatestReleaseInfo(){foreach(string repo in RepoNames){string version=FetchFromRepo(repo);if(version!=null){ActiveRepo=repo;return version;}}return null;}
+
+ static string FetchFromRepo(string repo){
    try{
     System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
-    var request=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(ApiReleases);
+    var request=(System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://api.github.com/repos/imV8er/"+repo+"/releases?per_page=15");
     request.UserAgent="DiskSwitcher";request.Accept="application/vnd.github+json";request.Timeout=15000;request.ReadWriteTimeout=30000;
-    string json;using(var response=(System.Net.HttpWebResponse)request.GetResponse())using(var reader=new System.IO.StreamReader(response.GetResponseStream(),Encoding.UTF8))json=reader.ReadToEnd();
+    string json;using(var response=(System.Net.HttpWebResponse)request.GetResponse())using(var reader=new System.IO.StreamReader(response.GetResponseStream(),Encoding.UTF8)){if(response.ResponseUri.Scheme!=Uri.UriSchemeHttps||response.ResponseUri.Host!="api.github.com")throw new Exception("Unexpected release API address.");json=reader.ReadToEnd();}
     var releases=AppLog.Json.Deserialize<List<Dictionary<string,object>>>(json);
     string bestExe=null,bestAny=null,assetUrl=null,assetName=null,assetDigest=null;long assetSize=-1;bool assetIsSetup=false;
     if(releases!=null)foreach(Dictionary<string,object> rel in releases){
@@ -194,7 +201,7 @@ internal static class UpdateChecker {
       var asset=item as Dictionary<string,object>;if(asset==null)continue;
       string name=asset.ContainsKey("name")?Convert.ToString(asset["name"]):null;
       if(name==null||!name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))continue;
-      if(!asset.ContainsKey("browser_download_url"))continue;
+      if(!asset.ContainsKey("browser_download_url")||!IsTrustedAssetUrl(Convert.ToString(asset["browser_download_url"])))continue;
       string candidate=ExtractVersion(name);if(candidate==null)continue;
       bool isSetup=name.IndexOf("setup",StringComparison.OrdinalIgnoreCase)>=0;
       bool take=bestExe==null||IsNewer(candidate,bestExe)||(!IsNewer(bestExe,candidate)&&!IsNewer(candidate,bestExe)&&isSetup&&!assetIsSetup);
@@ -206,26 +213,52 @@ internal static class UpdateChecker {
     string best=bestExe??bestAny;
     AppLog.Record("update.release_info_parsed",AppLog.Data("BestVersion",best,"Asset",LatestAssetName,"AssetUrl",LatestAssetUrl==null?null:LatestAssetUrl.Substring(0,Math.Min(80,LatestAssetUrl.Length)),"AssetSize",LatestAssetSize,"AssetDigest",LatestAssetDigest));
     return best;
-   }catch(Exception ex){AppLog.Record("update.release_info_failed",AppLog.ExceptionInfo(ex));return null;}
+   }catch(Exception ex){AppLog.Record("update.release_info_failed",AppLog.Data("Repo",repo,"Exception",AppLog.ExceptionInfo(ex)));return null;}
+  }
+
+ // Only HTTPS release files of this repository may be downloaded.
+ internal static bool IsTrustedAssetUrl(string url){Uri u;if(!Uri.TryCreate(url,UriKind.Absolute,out u)||u.Scheme!=Uri.UriSchemeHttps||!u.IsDefaultPort||u.UserInfo.Length>0||u.Host!="github.com")return false;foreach(string repo in RepoNames)if(u.AbsolutePath.StartsWith("/imV8er/"+repo+"/releases/download/",StringComparison.OrdinalIgnoreCase))return true;return false;}
+
+ // GitHub serves release files by redirecting to its own storage hosts.
+ static bool IsTrustedRedirect(Uri u){if(u.Scheme!=Uri.UriSchemeHttps||!u.IsDefaultPort||u.UserInfo.Length>0)return false;return u.Host=="release-assets.githubusercontent.com"||u.Host=="objects.githubusercontent.com"||IsTrustedAssetUrl(u.AbsoluteUri);}
+
+ internal static string RequireDigest(string digest){System.Text.RegularExpressions.Match m=System.Text.RegularExpressions.Regex.Match((digest??"").Trim(),@"^sha256:([0-9a-fA-F]{64})$");if(!m.Success)throw new UpdateVerificationException("The release has no usable SHA-256 digest.");return m.Groups[1].Value.ToLowerInvariant();}
+
+ static System.Net.HttpWebResponse OpenDownload(string url){
+   if(!IsTrustedAssetUrl(url))throw new UpdateVerificationException("Untrusted download address.");
+   System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
+   Uri u=new Uri(url);
+   for(int hop=0;hop<6;hop++){
+    var request=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(u);request.UserAgent="DiskSwitcher";request.Timeout=30000;request.ReadWriteTimeout=300000;request.AllowAutoRedirect=false;
+    var response=(System.Net.HttpWebResponse)request.GetResponse();int code=(int)response.StatusCode;
+    if(code==200)return response;
+    string location=response.Headers["Location"];response.Close();
+    if(code<300||code>399||String.IsNullOrEmpty(location))throw new Exception("Download failed (HTTP "+code+").");
+    u=new Uri(u,location);
+    if(!IsTrustedRedirect(u))throw new UpdateVerificationException("Download was redirected to an untrusted address: "+u.Host);
+   }
+   throw new Exception("Too many redirects.");
   }
 
  internal static long DownloadToFile(string url,string dest,Action<long,long> progress,long expectedSize,string expectedDigest){
+   RequireDigest(expectedDigest);
+   using(var response=OpenDownload(url))using(var input=response.GetResponseStream())return SaveVerified(input,response.ContentLength,dest,progress,expectedSize,expectedDigest);
+  }
+
+ static long SaveVerified(System.IO.Stream input,long contentLength,string dest,Action<long,long> progress,long expectedSize,string expectedDigest){
    string tmp=dest+".partial";
    try{
+    string want=RequireDigest(expectedDigest);
     if(System.IO.File.Exists(tmp))System.IO.File.Delete(tmp);
-    System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
-    var request=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);request.UserAgent="DiskSwitcher";request.Timeout=30000;request.ReadWriteTimeout=300000;
     long total=0;
-    using(var response=(System.Net.HttpWebResponse)request.GetResponse())using(var input=response.GetResponseStream())using(var output=System.IO.File.Create(tmp)){
-     long contentLength=response.ContentLength;byte[] buffer=new byte[81920];int read;if(progress!=null)progress(0,contentLength);
+    using(var output=System.IO.File.Create(tmp)){
+     byte[] buffer=new byte[81920];int read;if(progress!=null)progress(0,contentLength);
      while((read=input.Read(buffer,0,buffer.Length))>0){output.Write(buffer,0,read);total+=read;if(progress!=null)progress(total,contentLength);}
      output.Flush();}
-    if(total<=0)throw new Exception("Downloaded file is empty.");
-    if(expectedSize>0&&total!=expectedSize)throw new Exception("Downloaded size mismatch: got "+total+", expected "+expectedSize+".");
-    if(!String.IsNullOrEmpty(expectedDigest)){
-     string want=expectedDigest.Trim();if(want.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase))want=want.Substring(7);
-     string actual;using(var sha=System.Security.Cryptography.SHA256.Create())using(var fs=new System.IO.FileStream(tmp,System.IO.FileMode.Open,System.IO.FileAccess.Read))actual=BitConverter.ToString(sha.ComputeHash(fs)).Replace("-","").ToLowerInvariant();
-     if(!String.Equals(actual,want,StringComparison.OrdinalIgnoreCase))throw new Exception("Downloaded file hash mismatch; update aborted.");}
+    if(total<=0)throw new UpdateVerificationException("Downloaded file is empty.");
+    if(expectedSize>0&&total!=expectedSize)throw new UpdateVerificationException("Downloaded size mismatch: got "+total+", expected "+expectedSize+".");
+    string actual;using(var sha=System.Security.Cryptography.SHA256.Create())using(var fs=new System.IO.FileStream(tmp,System.IO.FileMode.Open,System.IO.FileAccess.Read))actual=BitConverter.ToString(sha.ComputeHash(fs)).Replace("-","").ToLowerInvariant();
+    if(actual!=want)throw new UpdateVerificationException("Downloaded file hash mismatch.");
     if(System.IO.File.Exists(dest))System.IO.File.Delete(dest);
     System.IO.File.Move(tmp,dest);
     return total;
@@ -473,7 +506,7 @@ internal MainForm(bool startMinimized){language=LoadLanguage();theme="apple";aut
 
  var header=new Panel{Dock=DockStyle.Fill,BackColor=Color.Transparent};logo.Size=new Size(58,58);logo.Location=new Point(0,3);logo.BackColor=Color.Transparent;title.AutoSize=true;title.Location=new Point(68,1);title.Font=new Font("Firjar",22F,FontStyle.Bold);title.BackColor=Color.Transparent;subtitle.AutoSize=true;subtitle.Location=new Point(70,42);subtitle.Font=new Font("Segoe UI",9.5F);subtitle.BackColor=Color.Transparent;gear.Text="⚙";gear.Font=new Font("Segoe UI Symbol",14F);gear.Size=new Size(40,40);gear.Anchor=AnchorStyles.Top|AnchorStyles.Right;gear.Radius=20;gear.Click+=delegate{gear.BringToFront();SettingsClick(gear,EventArgs.Empty);};refresh.Size=new Size(40,40);refresh.Anchor=AnchorStyles.Top|AnchorStyles.Right;refresh.Radius=20;refresh.AccessibleName="Refresh";refresh.Click+=delegate{refresh.BringToFront();AppLog.Record("ui.refresh_clicked");RefreshAsync(T("Durum yenilendi.","Status refreshed."));};minButton.Text="—";minButton.Size=new Size(40,40);minButton.Radius=20;minButton.Font=new Font("Segoe UI",11F);minButton.Click+=delegate{AppLog.Record("ui.minimize_clicked");WindowState=FormWindowState.Minimized;};closeButton.Text="✕";closeButton.Size=new Size(40,40);closeButton.Radius=20;closeButton.Font=new Font("Segoe UI",11F);closeButton.Click+=delegate{AppLog.Record("ui.close_to_tray_clicked");OnFormClosing(new FormClosingEventArgs(CloseReason.UserClosing,false));};header.Resize+=delegate{int w=header.ClientSize.Width;closeButton.Location=new Point(w-48,7);minButton.Location=new Point(w-94,7);gear.Location=new Point(w-140,7);refresh.Location=new Point(w-186,7);};header.MouseDown+=CapDown;logo.MouseDown+=CapDown;title.MouseDown+=CapDown;subtitle.MouseDown+=CapDown;header.MouseMove+=CapMove;logo.MouseMove+=CapMove;title.MouseMove+=CapMove;subtitle.MouseMove+=CapMove;header.MouseUp+=CapUp;logo.MouseUp+=CapUp;title.MouseUp+=CapUp;subtitle.MouseUp+=CapUp;header.DoubleClick+=delegate{WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;};header.Controls.Add(logo);header.Controls.Add(title);header.Controls.Add(subtitle);header.Controls.Add(refresh);header.Controls.Add(gear);header.Controls.Add(minButton);header.Controls.Add(closeButton);
 
- var tools=new Panel{Dock=DockStyle.Fill,BackColor=Color.Transparent};powerMode.Location=new Point(0,51);powerMode.Size=new Size(165,24);powerMode.SelectedModeChanged+=delegate{if(!shutdownTimer.Enabled&&!shutdownResetTimer.Enabled)shutdownStatus.Text=ReadyStatus();};tools.Controls.Add(powerMode);shutdownDelay.SelectedMinutes=15;shutdownDelay.Size=new Size(78,34);shutdownDelay.Location=new Point(175,46);shutdownStart.Size=new Size(88,34);shutdownStart.Location=new Point(263,46);shutdownCancel.Size=new Size(76,34);shutdownCancel.Location=new Point(361,46);shutdownCancel.Enabled=false;shutdownStatus.AutoSize=false;shutdownStatus.Location=new Point(447,46);shutdownStatus.Size=new Size(110,34);shutdownStatus.TextAlign=ContentAlignment.MiddleLeft;shutdownStatus.BackColor=Color.Transparent;networkButton.Size=new Size(60,34);networkButton.Anchor=AnchorStyles.Top;repairButton.Size=new Size(64,34);repairButton.Anchor=AnchorStyles.Top;diskMgmtButton.Text="DiskMgmt";diskMgmtButton.Size=new Size(78,34);diskMgmtButton.Anchor=AnchorStyles.Top;wingetButton.Text="WinGet";wingetButton.Size=new Size(70,34);wingetButton.Anchor=AnchorStyles.Top;activateButton.Text="Activate";activateButton.Size=new Size(74,34);activateButton.Anchor=AnchorStyles.Top;driverButton.Text="Driver";driverButton.Size=new Size(64,34);driverButton.Anchor=AnchorStyles.Top;safeModeButton.Text="SafeMode";safeModeButton.Size=new Size(96,34);safeModeButton.Anchor=AnchorStyles.Top;biosButton.Text="Bios";biosButton.Size=new Size(58,34);biosButton.Anchor=AnchorStyles.Top;tools.Resize+=delegate{networkButton.Location=new Point(0,96);repairButton.Location=new Point(70,96);diskMgmtButton.Location=new Point(144,96);wingetButton.Location=new Point(232,96);activateButton.Location=new Point(312,96);driverButton.Location=new Point(396,96);safeModeButton.Location=new Point(470,96);biosButton.Location=new Point(576,96);};shutdownStart.Click+=delegate{StartShutdown();};shutdownCancel.Click+=delegate{CancelShutdown();};networkButton.Click+=delegate{RunNetwork();};repairButton.Click+=delegate{RunRepair();};diskMgmtButton.Click+=delegate{RunDiskManagement();};wingetButton.Click+=delegate{RunWinget();};activateButton.Click+=delegate{RunActivate();};driverButton.Click+=delegate{RunDrivers();};safeModeButton.Click+=delegate{RunSafeMode();};biosButton.Click+=delegate{RunBios();};tools.Controls.Add(shutdownDelay);tools.Controls.Add(shutdownStart);tools.Controls.Add(shutdownCancel);tools.Controls.Add(shutdownStatus);tools.Controls.Add(networkButton);tools.Controls.Add(repairButton);tools.Controls.Add(diskMgmtButton);tools.Controls.Add(wingetButton);tools.Controls.Add(activateButton);tools.Controls.Add(driverButton);tools.Controls.Add(safeModeButton);tools.Controls.Add(biosButton);shutdownTimer.Interval=1000;shutdownTimer.Tick+=delegate{UpdateShutdownCountdown();};autoRefreshTimer.Interval=600000;autoRefreshTimer.Tick+=delegate{if(!busy&&busyDisks.Count==0)RefreshAsync(null);};autoRefreshTimer.Start();
+ var tools=new Panel{Dock=DockStyle.Fill,BackColor=Color.Transparent};powerMode.Location=new Point(0,46);powerMode.Size=new Size(165,34);powerMode.SelectedModeChanged+=delegate{if(!shutdownTimer.Enabled&&!shutdownResetTimer.Enabled)shutdownStatus.Text=ReadyStatus();};tools.Controls.Add(powerMode);shutdownDelay.SelectedMinutes=15;shutdownDelay.Size=new Size(78,34);shutdownDelay.Location=new Point(175,46);shutdownStart.Size=new Size(88,34);shutdownStart.Location=new Point(263,46);shutdownCancel.Size=new Size(76,34);shutdownCancel.Location=new Point(361,46);shutdownCancel.Enabled=false;shutdownStatus.AutoSize=false;shutdownStatus.Location=new Point(447,46);shutdownStatus.Size=new Size(110,34);shutdownStatus.TextAlign=ContentAlignment.MiddleLeft;shutdownStatus.BackColor=Color.Transparent;networkButton.Size=new Size(60,34);networkButton.Anchor=AnchorStyles.Top;repairButton.Size=new Size(64,34);repairButton.Anchor=AnchorStyles.Top;diskMgmtButton.Text="DiskMgmt";diskMgmtButton.Size=new Size(78,34);diskMgmtButton.Anchor=AnchorStyles.Top;wingetButton.Text="WinGet";wingetButton.Size=new Size(70,34);wingetButton.Anchor=AnchorStyles.Top;activateButton.Text="Activate";activateButton.Size=new Size(74,34);activateButton.Anchor=AnchorStyles.Top;driverButton.Text="Driver";driverButton.Size=new Size(64,34);driverButton.Anchor=AnchorStyles.Top;safeModeButton.Text="SafeMode";safeModeButton.Size=new Size(96,34);safeModeButton.Anchor=AnchorStyles.Top;biosButton.Text="Bios";biosButton.Size=new Size(58,34);biosButton.Anchor=AnchorStyles.Top;tools.Resize+=delegate{networkButton.Location=new Point(0,96);repairButton.Location=new Point(70,96);diskMgmtButton.Location=new Point(144,96);wingetButton.Location=new Point(232,96);activateButton.Location=new Point(312,96);driverButton.Location=new Point(396,96);safeModeButton.Location=new Point(470,96);biosButton.Location=new Point(576,96);};shutdownStart.Click+=delegate{StartShutdown();};shutdownCancel.Click+=delegate{CancelShutdown();};networkButton.Click+=delegate{RunNetwork();};repairButton.Click+=delegate{RunRepair();};diskMgmtButton.Click+=delegate{RunDiskManagement();};wingetButton.Click+=delegate{RunWinget();};activateButton.Click+=delegate{RunActivate();};driverButton.Click+=delegate{RunDrivers();};safeModeButton.Click+=delegate{RunSafeMode();};biosButton.Click+=delegate{RunBios();};tools.Controls.Add(shutdownDelay);tools.Controls.Add(shutdownStart);tools.Controls.Add(shutdownCancel);tools.Controls.Add(shutdownStatus);tools.Controls.Add(networkButton);tools.Controls.Add(repairButton);tools.Controls.Add(diskMgmtButton);tools.Controls.Add(wingetButton);tools.Controls.Add(activateButton);tools.Controls.Add(driverButton);tools.Controls.Add(safeModeButton);tools.Controls.Add(biosButton);shutdownTimer.Interval=1000;shutdownTimer.Tick+=delegate{UpdateShutdownCountdown();};autoRefreshTimer.Interval=600000;autoRefreshTimer.Tick+=delegate{if(!busy&&busyDisks.Count==0)RefreshAsync(null);};autoRefreshTimer.Start();
 
  loadingBar.Dock=DockStyle.Top;loadingBar.Height=8;list.Dock=DockStyle.Fill;list.AutoScroll=true;list.FlowDirection=FlowDirection.TopDown;list.WrapContents=false;list.Margin=new Padding(0);list.BackColor=Color.Transparent;list.HandleCreated+=delegate{Program.ThemeScrollbars(list,!light);};list.Resize+=delegate{ResizeCards();};bar.Dock=DockStyle.Fill;bar.SizingGrip=false;bar.ShowItemToolTips=true;bar.Items.Add(status);status.Spring=true;status.TextAlign=ContentAlignment.MiddleLeft;versionStatus.Text=AppVersion.Display;versionStatus.ToolTipText="Disk Switcher "+AppVersion.Display;versionStatus.ForeColor=Program.LightTheme()?Color.FromArgb(99,115,134):Color.FromArgb(155,168,184);versionStatus.TextAlign=ContentAlignment.MiddleRight;bar.Items.Add(versionStatus);copyright.Dock=DockStyle.Fill;copyright.TextAlign=ContentAlignment.MiddleRight;copyright.Font=new Font("Firjar",8.5F,FontStyle.Bold);copyright.BackColor=Color.Transparent;copyright.LinkClicked+=delegate{try{Process.Start(new ProcessStartInfo("https://www.instagram.com/gokmenerbas/"){UseShellExecute=true});}catch(Exception ex){SetStatus(ex.Message,true);}};layout.Controls.Add(header,0,0);layout.Controls.Add(list,0,1);layout.Controls.Add(tools,0,2);layout.Controls.Add(loadingBar,0,3);layout.Controls.Add(bar,0,4);layout.Controls.Add(copyright,0,5);Controls.Add(layout);
 
@@ -583,14 +616,14 @@ internal MainForm(bool startMinimized){language=LoadLanguage();theme="apple";aut
     if(installerUpdate){
      string installerPath=System.IO.Path.Combine(dir,"DiskSwitcher-"+latest+"-setup.exe");
      bool staged=false;try{if(System.IO.File.Exists(installerPath))System.IO.File.Delete(installerPath);System.IO.File.Move(staging,installerPath);staged=System.IO.File.Exists(installerPath);}catch(Exception ex){AppLog.Record("update.installer_stage_failed",AppLog.ExceptionInfo(ex));}if(!staged){AppLog.Record("update.installer_stage_failed_final");BeginInvoke((MethodInvoker)delegate{silentUpdateActive=false;SetStatus(T("Otomatik güncelleme başarısız; sürüm sayfası açılıyor.","Automatic update failed; opening the release page."),true);OfferUpdate(latest);});return;}
-     selfScript=BuildInstallerUpdateScript(installerPath);
+     selfScript=BuildInstallerUpdateScript(installerPath,UpdateChecker.RequireDigest(assetDigest));
      AppLog.Record("update.installer_update_selected",AppLog.Data("Asset",UpdateChecker.LatestAssetName,"Installer",installerPath));
     AppLog.Record("update.install_mode_selected",AppLog.Data("InstallerUpdate",installerUpdate,"Asset",UpdateChecker.LatestAssetName,"InstallerPath",System.IO.Path.Combine(dir,"DiskSwitcher-"+latest+"-setup.exe")));
     }else{
     string current=Application.ExecutablePath;string currentDir=System.IO.Path.GetDirectoryName(current);string plainExe=System.IO.Path.Combine(currentDir,"DiskSwitcher.exe");string bak=current+".bak";
     try{if(System.IO.File.Exists(current)&&!String.Equals(System.IO.Path.GetFullPath(current),System.IO.Path.GetFullPath(bak),StringComparison.OrdinalIgnoreCase))System.IO.File.Copy(current,bak,true);}catch(Exception ex){AppLog.Record("update.backup_failed",AppLog.ExceptionInfo(ex));}
     UpdateChecker.PendingStagingPath=staging;UpdateChecker.PendingTargetPath=current;UpdateChecker.PendingPlainExePath=plainExe;
-    selfScript=BuildSelfUpdateScript();
+    selfScript=BuildSelfUpdateScript(UpdateChecker.RequireDigest(assetDigest));
     }
     string psExe=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell"+((char)92)+"v1.0"+((char)92)+"powershell.exe");
     string encoded=Convert.ToBase64String(Encoding.Unicode.GetBytes(selfScript));
@@ -601,12 +634,22 @@ internal MainForm(bool startMinimized){language=LoadLanguage();theme="apple";aut
    }catch(Exception ex){
     AppLog.Record("update.silent_update_failed",AppLog.ExceptionInfo(ex));
     silentUpdateActive=false;
-    BeginInvoke((MethodInvoker)delegate{SetStatus(T("Otomatik güncelleme başarısız; sürüm sayfası açılıyor.","Automatic update failed; opening the release page."),true);OfferUpdate(latest);});
+    if(ex is UpdateVerificationException)BeginInvoke((MethodInvoker)delegate{AppLog.Record("update.rejected_unverified",AppLog.Data("Latest",latest,"Reason",ex.Message));string text=RejectedUpdateText();SetStatus(text,true);MessageBox.Show(text,"Disk Switcher",MessageBoxButtons.OK,MessageBoxIcon.Warning);});
+    else BeginInvoke((MethodInvoker)delegate{SetStatus(T("Otomatik güncelleme başarısız; sürüm sayfası açılıyor.","Automatic update failed; opening the release page."),true);OfferUpdate(latest);});
    }
   });
  }
 
- string BuildSelfUpdateScript(){
+ string RejectedUpdateText(){return T("Güncelleme doğrulanamadığı için kurulmadı ve indirilen dosya silindi. Mevcut sürümü kullanmaya devam edebilirsiniz.","The update could not be verified, so it was not installed and the downloaded file was removed. You can keep using the current version.");}
+
+ // Holds the file open (others may read, not write, delete or rename) from the hash check until $lock is disposed.
+ void AppendVerification(StringBuilder sb,string file,string sha,string app){
+  sb.AppendLine("$lock=$null;$verified=$false");
+  sb.AppendLine("try{$lock=[IO.File]::Open("+file+",'Open','Read','Read');$hasher=[Security.Cryptography.SHA256]::Create();$verified=(([BitConverter]::ToString($hasher.ComputeHash($lock))) -replace '-','') -eq '"+sha+"'}catch{Log ('verification error: '+$_.Exception.Message)}");
+  sb.AppendLine("if(-not $verified){if($lock){$lock.Dispose()};Remove-Item -LiteralPath "+file+" -Force -ErrorAction SilentlyContinue;Log 'update rejected: SHA-256 verification failed';if(Test-Path -LiteralPath "+app+"){Start-Process -FilePath "+app+" -ArgumentList '--startup'};Add-Type -AssemblyName System.Windows.Forms;[void][Windows.Forms.MessageBox]::Show('"+RejectedUpdateText().Replace("'","''")+"','Disk Switcher');exit 0}");
+ }
+
+ string BuildSelfUpdateScript(string sha){
    string staging=UpdateChecker.PendingStagingPath;string current=UpdateChecker.PendingTargetPath;string plainExe=UpdateChecker.PendingPlainExePath;
    string bak=current+".bak";string logPath=System.IO.Path.Combine(Folder,"update-helper.log");
    StringBuilder sb=new StringBuilder();
@@ -622,12 +665,14 @@ internal MainForm(bool startMinimized){language=LoadLanguage();theme="apple";aut
    sb.AppendLine("$exited=$false;for($i=0;$i -lt 120;$i++){$proc=Get-Process -Id $oldpid -ErrorAction SilentlyContinue;if(-not $proc){$exited=$true;break}Start-Sleep -Milliseconds 500}");
    sb.AppendLine("Start-Sleep -Milliseconds 700");
    sb.AppendLine("if(-not $exited){Log 'old process still running; keeping existing executable';if(Test-Path -LiteralPath $dst1){Start-Process -FilePath $dst1 -ArgumentList '--startup'};exit 0}");
+   AppendVerification(sb,"$src",sha,"$dst1");
    sb.AppendLine("try{Copy-Item -LiteralPath $src -Destination $dst1 -Force;if((Test-Path -LiteralPath $dst2) -and ($dst2 -ne $dst1)){Copy-Item -LiteralPath $src -Destination $dst2 -Force};Log 'copy ok'}catch{Log ('copy failed: '+$_.Exception.Message);try{if(Test-Path -LiteralPath $bak){Copy-Item -LiteralPath $bak -Destination $dst1 -Force;Log 'rollback from backup ok'}}catch{Log ('rollback failed: '+$_.Exception.Message)}}");
+   sb.AppendLine("$lock.Dispose()");
    sb.AppendLine("if(Test-Path -LiteralPath $dst1){Start-Process -FilePath $dst1 -ArgumentList '--startup'}");
    return sb.ToString();
   }
 
- string BuildInstallerUpdateScript(string installer){
+ string BuildInstallerUpdateScript(string installer,string sha){
    StringBuilder sb=new StringBuilder();
    string fallbackApp=Application.ExecutablePath;
    string logPath=System.IO.Path.Combine(Folder,"update-helper.log");
@@ -644,7 +689,9 @@ internal MainForm(bool startMinimized){language=LoadLanguage();theme="apple";aut
    sb.AppendLine("if(-not $exited){Log 'old process still running; keeping existing executable';if(Test-Path -LiteralPath $app){Start-Process -FilePath $app -ArgumentList '--startup'};exit 0}");
    sb.AppendLine("try{$u=Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{3E7B5372-6638-481F-A110-89E65D3D517E}_is1' -ErrorAction SilentlyContinue;if($u -and $u.InstallLocation){$cand=Join-Path ([string]$u.InstallLocation) 'DiskSwitcher.exe';if(Test-Path -LiteralPath $cand){$app=$cand}}}catch{}");
    sb.AppendLine("if(-not (Test-Path -LiteralPath $installer)){Log 'installer file missing';if(Test-Path -LiteralPath $app){Start-Process -FilePath $app -ArgumentList '--startup'};exit 0}");
+   AppendVerification(sb,"$installer",sha,"$app");
    sb.AppendLine("try{$p=Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/SP-','/NORESTART' -Wait -PassThru;Log ('installer exit code: '+$p.ExitCode)}catch{Log ('installer failed: '+$_.Exception.Message)}");
+   sb.AppendLine("$lock.Dispose()");
    sb.AppendLine("if(Test-Path -LiteralPath $app){Start-Process -FilePath $app -ArgumentList '--startup'}");
    return sb.ToString();
   }
@@ -663,7 +710,7 @@ internal MainForm(bool startMinimized){language=LoadLanguage();theme="apple";aut
 
   dlg.Controls.Add(msg);dlg.Controls.Add(btnOpen);dlg.Controls.Add(btnClose);dlg.AcceptButton=btnOpen;dlg.CancelButton=btnClose;
 
-  if(dlg.ShowDialog(this)==DialogResult.OK){AppLog.Record("update.release_page_opened",AppLog.Data("Latest",latest));try{Process.Start(new ProcessStartInfo("https://github.com/imV8er/DiskSwicher/releases/latest"){UseShellExecute=true});}catch(Exception ex){AppLog.Record("update.release_page_failed",AppLog.ExceptionInfo(ex));SetStatus(T("Tarayıcı açılamadı: ","Could not open the browser: ")+ex.Message,true);}}
+  if(dlg.ShowDialog(this)==DialogResult.OK){AppLog.Record("update.release_page_opened",AppLog.Data("Latest",latest));try{Process.Start(new ProcessStartInfo("https://github.com/imV8er/"+UpdateChecker.ActiveRepo+"/releases/latest"){UseShellExecute=true});}catch(Exception ex){AppLog.Record("update.release_page_failed",AppLog.ExceptionInfo(ex));SetStatus(T("Tarayıcı açılamadı: ","Could not open the browser: ")+ex.Message,true);}}
 
  }
 
