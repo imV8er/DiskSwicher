@@ -20,11 +20,11 @@ No disk serial numbers, personal volume labels or folder names in the images. --
 - Diskleri tek tek ya da toplu olarak aç, kapat, tersine çevir; çıkarılabilir diskleri çıkar ve geri getir
 - Windows'un ve sayfalama dosyasının bulunduğu diskler korunur
 - Disk sağ tık menüsü: klasörü aç, biçimlendir, CHKDSK, yeniden adlandır, en iyi duruma getir
-- Zamanlanmış uyku veya kapatma (1 dakika – 24 saat). Geri sayımı uygulama yürütür: uygulamadan çıkarsanız iptal olur; kapatma, programları zorla kapatmaz
+- Zamanlanmış uyku veya kapatma (1 dakika – 24 saat). Geri sayımı uygulama yürütür: uygulamadan çıkarsanız iptal olur; kapatma, programları zorla kapatmaz. Son 30 saniyede çıkan uyarıdan iptal edebilir veya 9 dakika erteleyebilirsiniz
 - Kısayollar: ağ sıfırlama, SFC/DISM onarımı, Disk Yönetimi, `winget upgrade --all`, sürücü taraması, bir kerelik Güvenli Mod, BIOS/UEFI'ye yeniden başlatma
 - "Activate": internetten üçüncü taraf Microsoft Activation Scripts (MAS) betiğini indirip çalıştırır
 - Sistem tepsisi menüsü, Türkçe/İngilizce arayüz, Windows açık/koyu temasına uyum
-- GitHub Releases üzerinden otomatik güncelleme (Ayarlar'dan kapatılabilir). Kurulum dosyası yalnızca HTTPS ile bu depodan indirilir ve SHA-256 değeri doğrulanmadan çalıştırılmaz
+- GitHub Releases üzerinden otomatik güncelleme (Ayarlar'dan kapatılabilir); elle denetimde "Güncelle" düğmesi de sessizce kurar. Kurulum dosyası yalnızca HTTPS ile bu depodan indirilir ve SHA-256 değeri doğrulanmadan çalıştırılmaz
 
 ## Features
 
@@ -32,11 +32,11 @@ No disk serial numbers, personal volume labels or folder names in the images. --
 - Open, close or toggle disks one by one or all at once; eject and restore removable drives
 - The disks holding Windows and the paging file are protected
 - Disk context menu: open folder, format, CHKDSK, rename, optimize
-- Scheduled sleep or shutdown (1 minute – 24 hours). The app runs the countdown: exiting cancels it, and shutdown does not force-close programs
+- Scheduled sleep or shutdown (1 minute – 24 hours). The app runs the countdown: exiting cancels it, and shutdown does not force-close programs. A warning in the last 30 seconds lets you cancel or snooze for 9 minutes
 - Shortcuts: network reset, SFC/DISM repair, Disk Management, `winget upgrade --all`, driver scan, one-time Safe Mode, restart to BIOS/UEFI
 - "Activate": downloads and runs the third-party Microsoft Activation Scripts (MAS) from the internet
 - System tray menu, Turkish/English interface, follows the Windows light/dark theme
-- Automatic updates from GitHub Releases (can be turned off in Settings). The installer is downloaded only over HTTPS from this repository and is not run unless its SHA-256 matches
+- Automatic updates from GitHub Releases (can be turned off in Settings); the "Update" button after a manual check also installs silently. The installer is downloaded only over HTTPS from this repository and is not run unless its SHA-256 matches
 
 ## Kurulum / Installation
 
