@@ -1,5 +1,5 @@
 ﻿#define AppName "Disk Switcher"
-#define AppVersion "2.0.7"
+#define AppVersion "2.0.8"
 #define AppPublisher "Gökmen Erbaş"
 #define AppExeName "DiskSwitcher.exe"
 
