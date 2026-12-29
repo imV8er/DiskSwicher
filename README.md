@@ -23,7 +23,7 @@ No disk serial numbers, personal volume labels or folder names in the images. --
 - Zamanlanmış uyku veya kapatma (1 dakika – 24 saat). Geri sayımı uygulama yürütür: uygulamadan çıkarsanız iptal olur; kapatma, programları zorla kapatmaz. Son 30 saniyede çıkan uyarıdan iptal edebilir veya 9 dakika erteleyebilirsiniz
 - Kısayollar: ağ sıfırlama, SFC/DISM onarımı, Disk Yönetimi, `winget upgrade --all`, Chrome güncelleme sayfası, sürücü taraması, bir kerelik Güvenli Mod, BIOS/UEFI'ye yeniden başlatma
 - "Activate": internetten üçüncü taraf Microsoft Activation Scripts (MAS) betiğini indirip çalıştırır
-- Sistem tepsisi menüsü, Türkçe/İngilizce arayüz, Windows açık/koyu temasına uyum
+- Bütün araçlar ve disk işlemleri ⚙ ve sistem tepsisi menüsünde de bulunur; Türkçe/İngilizce arayüz, Windows açık/koyu temasına uyum
 - GitHub Releases üzerinden otomatik güncelleme (Ayarlar'dan kapatılabilir); elle denetimde "Güncelle" düğmesi de sessizce kurar. Kurulum dosyası yalnızca HTTPS ile bu depodan indirilir ve SHA-256 değeri doğrulanmadan çalıştırılmaz
 
 ## Features
@@ -35,7 +35,7 @@ No disk serial numbers, personal volume labels or folder names in the images. --
 - Scheduled sleep or shutdown (1 minute – 24 hours). The app runs the countdown: exiting cancels it, and shutdown does not force-close programs. A warning in the last 30 seconds lets you cancel or snooze for 9 minutes
 - Shortcuts: network reset, SFC/DISM repair, Disk Management, `winget upgrade --all`, Chrome update page, driver scan, one-time Safe Mode, restart to BIOS/UEFI
 - "Activate": downloads and runs the third-party Microsoft Activation Scripts (MAS) from the internet
-- System tray menu, Turkish/English interface, follows the Windows light/dark theme
+- All tools and disk actions are also in the ⚙ and system tray menu; Turkish/English interface, follows the Windows light/dark theme
 - Automatic updates from GitHub Releases (can be turned off in Settings); the "Update" button after a manual check also installs silently. The installer is downloaded only over HTTPS from this repository and is not run unless its SHA-256 matches
 
 ## Kurulum / Installation
